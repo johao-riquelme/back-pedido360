@@ -21,30 +21,58 @@ public class KafkaTopicConfig {
     @Value("${spring.kafka.bootstrap-servers:localhost:9092}")
     private String bootstrapServers;
 
+    @Value("${pedidos360.kafka.topic.partitions:3}")
+    private int partitions;
+
+    @Value("${pedidos360.kafka.topic.replicas:1}")
+    private int replicas;
+
+    @Value("${pedidos360.kafka.topic.pedidos.retention-ms:604800000}")
+    private long pedidosRetentionMs;
+
+    @Value("${pedidos360.kafka.topic.pagos.retention-ms:2592000000}")
+    private long pagosRetentionMs;
+
     @Bean
     public KafkaAdmin kafkaAdmin() {
+
         Map<String, Object> configs = new HashMap<>();
-        configs.put(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+
+        configs.put(
+                AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG,
+                bootstrapServers
+        );
+
         return new KafkaAdmin(configs);
     }
 
     @Bean
     public NewTopic pedidosEventosTopic() {
+
         return TopicBuilder.name(TOPIC_PEDIDOS)
-                .partitions(3)
-                .replicas(1)
-                .config(TopicConfig.RETENTION_MS_CONFIG, "604800000")
-                .config(TopicConfig.CLEANUP_POLICY_CONFIG, TopicConfig.CLEANUP_POLICY_DELETE)
+                .partitions(partitions)
+                .replicas(replicas)
+                .config(
+                        TopicConfig.RETENTION_MS_CONFIG,
+                        String.valueOf(pedidosRetentionMs)
+                )
+                .config(
+                        TopicConfig.CLEANUP_POLICY_CONFIG,
+                        TopicConfig.CLEANUP_POLICY_DELETE
+                )
                 .build();
     }
 
     @Bean
     public NewTopic pagosEventosTopic() {
+
         return TopicBuilder.name(TOPIC_PAGOS)
-                .partitions(3)
-                .replicas(1)
-                .config(TopicConfig.RETENTION_MS_CONFIG, "2592000000")
-                .config(TopicConfig.CLEANUP_POLICY_CONFIG, TopicConfig.CLEANUP_POLICY_DELETE)
+                .partitions(partitions)
+                .replicas(replicas)
+                .config(
+                        TopicConfig.RETENTION_MS_CONFIG,
+                        String.valueOf(pagosRetentionMs)
+                )
                 .build();
     }
 }
