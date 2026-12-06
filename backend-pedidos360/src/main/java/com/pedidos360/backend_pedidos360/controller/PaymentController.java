@@ -19,16 +19,19 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.pedidos360.backend_pedidos360.config.UserAuth;
 import com.pedidos360.backend_pedidos360.model.EventoPago;
 import com.pedidos360.backend_pedidos360.model.EventoPedido;
 import com.pedidos360.backend_pedidos360.model.Order;
 import com.pedidos360.backend_pedidos360.model.PaymentTransaction;
 import com.pedidos360.backend_pedidos360.model.Product;
+import com.pedidos360.backend_pedidos360.repository.OrderOwnerRepository;
 import com.pedidos360.backend_pedidos360.repository.OrderRepository;
 import com.pedidos360.backend_pedidos360.repository.PaymentTransactionRepository;
 import com.pedidos360.backend_pedidos360.repository.ProductRepository;
@@ -52,12 +55,14 @@ public class PaymentController {
     private final OrderRepository orderRepository;
     private final ProductRepository productRepository;
     private final PaymentTransactionRepository paymentRepository;
+    private final OrderOwnerRepository ownerRepository;
+    private final UserAuth userAuth;
     private final ObjectMapper objectMapper;
 
-    @Value("${pedidos360.public-url:https://34.235.138.22.sslip.io}")
+    @Value("${pedidos360.public-url:https://3.80.88.241.sslip.io}")
     private String publicUrl;
 
-    @Value("${pedidos360.frontend-url:https://34.235.138.22.sslip.io}")
+    @Value("${pedidos360.frontend-url:https://3.80.88.241.sslip.io}")
     private String frontendUrl;
 
     public PaymentController(
@@ -66,17 +71,29 @@ public class PaymentController {
             OrderRepository orderRepository,
             ProductRepository productRepository,
             PaymentTransactionRepository paymentRepository,
+            OrderOwnerRepository ownerRepository,
+            UserAuth userAuth,
             ObjectMapper objectMapper) {
         this.sender = sender;
         this.kafkaProducerService = kafkaProducerService;
         this.orderRepository = orderRepository;
         this.productRepository = productRepository;
         this.paymentRepository = paymentRepository;
+        this.ownerRepository = ownerRepository;
+        this.userAuth = userAuth;
         this.objectMapper = objectMapper;
     }
 
     @PostMapping("/initiate")
-    public ResponseEntity<?> initiatePayment(@RequestBody Map<String, Object> payload) {
+    public ResponseEntity<?> initiatePayment(
+            @RequestBody Map<String, Object> payload,
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+
+        var auth = userAuth.autenticar(authorization);
+        if (!auth.ok()) {
+            return auth.error();
+        }
+
         try {
             if (payload.get("orderId") == null || !(payload.get("items") instanceof List<?>)) {
                 return ResponseEntity.badRequest().body(Map.of("error", "Faltan orderId o items."));
@@ -86,6 +103,15 @@ public class PaymentController {
             Order order = orderRepository.findById(orderId)
                     .orElseThrow(() -> new IllegalArgumentException("Pedido no encontrado."));
 
+            // Solo el dueño del pedido (o un admin/operador) puede iniciar el pago
+            boolean esDueno = ownerRepository.findById(orderId)
+                    .map(o -> o.getOwnerOid().equals(auth.usuario().oid()))
+                    .orElse(false);
+            if (!esDueno && !auth.usuario().esStaff()) {
+                return UserAuth.prohibido("Este pedido no te pertenece.");
+            }
+
+            // Solo se paga un pedido recién creado (si ya fue aceptado, el stock ya se descontó)
             if (!"CREADO".equalsIgnoreCase(order.getEstado())) {
                 return ResponseEntity.badRequest().body(Map.of("error", "El pedido no está en estado CREADO."));
             }
